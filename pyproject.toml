@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools==80.10.2", "wheel==0.46.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scene-census"
+version = "0.1.0rc1"
+description = "Local panoptic scene review and from-scratch learning experiments"
+requires-python = ">=3.13,<3.14"
+dependencies = ["torch==2.10.0", "numpy==2.4.2", "Pillow==12.2.0",
+                "scipy==1.17.0", "safetensors==0.7.0"]
+
+[project.scripts]
+scene-census = "scene_census.cli:main"
+
+[tool.setuptools.package-data]
+scene_census = ["static/*"]
