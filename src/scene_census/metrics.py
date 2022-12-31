@@ -1,0 +1,148 @@
+"""Panoptic statistics, box PR curves and site-resampled intervals."""
+
+from collections import Counter, defaultdict
+
+import numpy as np
+
+from .geometry import validate
+from .predict import box_iou
+from .taxonomy import BY_ID, THINGS, UNKNOWN
+
+MATCH = tuple(round(.50 + .05 * index, 2) for index in range(10))
+
+
+def pq_stats(truth, prediction):
+    g, p = validate(truth), validate(prediction)
+    if g.shape != p.shape:
+        raise ValueError("Prediction and reference use different pixel grids")
+    factors, cardinality = np.unique((g.astype(np.int64) << 16) | p, return_counts=True)
+    intersections = dict(zip(factors.tolist(), cardinality.tolist()))
+    gt, got = [{item["id"]: item for item in doc["segments"]} for doc in (truth, prediction)]
+    stats = {category: [0., 0, 0, 0, 0, 0] for category in BY_ID}
+    matched_truth, matched_pred = set(), set()
+    for packed, amount in intersections.items():
+        i, j = packed >> 16, packed & 65535
+        if not i or not j or gt[i]["category"] != got[j]["category"]:
+            continue
+        category = gt[i]["category"]
+        stat = stats[category]
+        stat[4] += amount
+        union = gt[i]["area"] + got[j]["area"] - amount - intersections.get(j, 0)
+        ratio = amount / union
+        if ratio > .5:
+            stat[0] += ratio
+            stat[1] += 1
+            matched_truth.add(i)
+            matched_pred.add(j)
+    for ident, row in gt.items():
+        stat = stats[row["category"]]
+        stat[3] += ident not in matched_truth
+        stat[5] += row["area"]
+    for ident, row in got.items():
+        stat = stats[row["category"]]
+        nonvoid = row["area"] - intersections.get(ident, 0)
+        stat[2] += ident not in matched_pred and nonvoid * 2 >= row["area"]
+        stat[5] += nonvoid
+    for stat in stats.values():
+        stat[5] -= stat[4]
+    return stats
+
+
+def summarize(stats):
+    per_class = {}
+    for category, (total, tp, fp, fn, pixels, union) in stats.items():
+        weight = tp + .5 * (fp + fn)
+        per_class[category] = {"pq": total / weight if weight else None,
+                               "sq": total / tp if tp else None,
+                               "rq": tp / weight if weight else None,
+                               "iou": pixels / union if union else None,
+                               "tp": int(tp), "fp": int(fp), "fn": int(fn)}
+    return per_class
+
+
+def ap(rows, category, size="all"):
+    def selected(entry, dimensions):
+        if entry["category"] != category:
+            return False
+        x, y, r, b = entry["box"]
+        fraction = (r - x) * (b - y) / (dimensions[0] * dimensions[1])
+        return size == "all" or size == ("small" if fraction < .012 else "medium" if fraction < .04 else "large")
+
+    references = {}
+    candidates = []
+    for row in rows:
+        truth, prediction, identifier = row["truth"], row["prediction"], row["id"]
+        references[identifier] = [item for item in truth["segments"] if selected(item, truth["size"])]
+        candidates.extend((item["score"], identifier, item["id"], item)
+                          for item in prediction["segments"] if selected(item, prediction["size"]))
+    positives = sum(map(len, references.values()))
+    if not positives:
+        return {"ap": None, "ap50": None, "support": 0}
+    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+    associations = [[(box_iou(item["box"], target["box"]), index)
+                     for index, target in enumerate(references[identifier])]
+                    for _, identifier, _, item in candidates]
+    scores = []
+    for threshold in MATCH:
+        claimed = defaultdict(set)
+        hits = []
+        for (_, identifier, _, _), overlaps in zip(candidates, associations):
+            available = [(iou, j) for iou, j in overlaps if j not in claimed[identifier]]
+            quality, index = max(available, default=(0., -1))
+            hits.append(quality >= threshold)
+            if hits[-1]:
+                claimed[identifier].add(index)
+        recall = np.cumsum(hits) / positives
+        precision = np.cumsum(hits) / np.arange(1, 1 + len(hits))
+        scores.append(float(np.mean([precision[recall >= point].max(initial=0.)
+                                      for point in np.linspace(0, 1, 101)])))
+    return {"ap": float(np.mean(scores)), "ap50": scores[0], "support": positives}
+
+
+def mean_pq(stats):
+    values = [item["pq"] for item in summarize(stats).values() if item["pq"] is not None]
+    return float(np.mean(values)) if values else None
+
+
+def merge(stats):
+    return {category: np.sum([item[category] for item in stats], axis=0).tolist()
+            for category in BY_ID}
+
+
+def report(rows, *, bootstrap=300):
+    seen = set()
+    by_site = defaultdict(list)
+    count_loss = defaultdict(list)
+    bands = defaultdict(lambda: [0, 0])
+    for row in rows:
+        if row["id"] in seen:
+            raise ValueError("Duplicate evaluation identity")
+        seen.add(row["id"])
+        truth, prediction = row["truth"], row["prediction"]
+        by_site[row["site"]].append(pq_stats(truth, prediction))
+        true_count, pred_count = [Counter(item["category"] for item in doc["segments"])
+                                  for doc in (truth, prediction)]
+        for category in (*THINGS, UNKNOWN):
+            count_loss[category].append(abs(true_count[category] - pred_count[category]))
+        for entry in truth["segments"]:
+            if "occlusion" not in entry:
+                continue
+            pair = bands[entry["occlusion"]]
+            pair[1] += 1
+            pair[0] += any(item["category"] == entry["category"] and box_iou(item["box"], entry["box"]) >= .5
+                           for item in prediction["segments"])
+    sites = [merge(items) for items in by_site.values()]
+    stats = merge(sites)
+    confidence = None
+    if len(sites) > 1 and bootstrap:
+        sampler = np.random.default_rng(9187)
+        estimates = [mean_pq(merge([sites[int(index)] for index in sampler.integers(len(sites), size=len(sites))]))
+                     for _ in range(bootstrap)]
+        confidence = np.quantile([value for value in estimates if value is not None], [.025, .975]).tolist()
+    return {"images": len(seen), "sites": len(sites), "pq": mean_pq(stats), "pq_site_ci95": confidence,
+            "class": {str(key): value for key, value in summarize(stats).items()},
+            "box_ap": {str(category): {size: ap(rows, category, size)
+                                       for size in ("all", "small", "medium", "large")}
+                       for category in (*THINGS, UNKNOWN)},
+            "count_mae": {str(key): float(np.mean(value)) for key, value in count_loss.items()},
+            "occlusion_box_recall": dict(bands)}
