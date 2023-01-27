@@ -9,7 +9,6 @@ from collections import defaultdict
 def reference_layers(scene):
     width, height = scene["size"]
     segments = scene["segments"]
-    previous = 0
     identifiers = set()
     intervals = []
     stuff = set()

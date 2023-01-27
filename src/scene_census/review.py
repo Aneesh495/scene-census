@@ -9,7 +9,7 @@ import sqlite3
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .geometry import document, raw_mask, segment, validate
+from .geometry import segment, validate
 from .io import CensusError, canonical, decode, digest, png_bytes
 from .taxonomy import BY_ID, UNKNOWN
 

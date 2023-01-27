@@ -163,7 +163,10 @@ def frozen_manifest(root, path):
         seen_ids.add(record["id"])
         seen_images.add(record["image_sha256"])
         for field in ("site", "sequence", "photographer", "country"):
-            key = (field, record[field].strip().casefold())
+            value = record[field].strip().casefold()
+            if field in {"site", "sequence", "country"} and value == "unrecorded":
+                continue
+            key = (field, value)
             if splits.setdefault(key, split) != split:
                 raise CensusError("leakage", f"{field} crosses frozen splits")
         paths = [(root / record[field]).resolve() for field in ("image", "annotations")]
@@ -208,4 +211,5 @@ def training_tensors(sample, size):
             objects.append((THINGS.index(category),
                             [xs.min() / size, ys.min() / size, (xs.max() + 1) / size, (ys.max() + 1) / size],
                             visible))
-    return image.transpose(2, 0, 1), scene, objects
+    objects.sort(key=lambda item: int(item[2].sum()), reverse=True)
+    return image.transpose(2, 0, 1), scene, objects[:24]
