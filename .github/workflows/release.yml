@@ -1,0 +1,76 @@
+name: Scene Census preview
+on:
+  push:
+    tags: ['v*-preview.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13.11'
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.9.28'
+          enable-cache: false
+      - name: Bootstrap and unit tests
+        run: |
+          make bootstrap test
+          uv pip install --no-cache --python .venv/bin/python playwright==1.58.0
+          .venv/bin/playwright install --with-deps chromium
+      - name: Run and independently replay the exact source
+        run: |
+          make acceptance
+          make -s verify > runs/acceptance/verify.json
+          make browser
+          .venv/bin/python -m pip freeze > runs/acceptance/dependencies.txt 2>/dev/null || uv pip freeze > runs/acceptance/dependencies.txt
+      - name: Build release assets
+        run: make release
+      - name: Install the wheel from a clean directory and exercise demo and corrupt input
+        run: |
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.13
+          uv pip install --no-cache --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          uv pip install --no-cache "$GITHUB_WORKSPACE/dist/scene_census-0.1.0rc1-py3-none-any.whl"
+          .venv/bin/scene-census demo --model "$GITHUB_WORKSPACE/dist/model.safetensors" --calibration "$GITHUB_WORKSPACE/dist/calibration.json" --output fresh-demo
+          cmp fresh-demo/prediction.json "$GITHUB_WORKSPACE/runs/acceptance/panorama/prediction.json"
+          printf 'invalid image' > incorrect.jpg
+          set +e
+          .venv/bin/scene-census infer incorrect.jpg --model "$GITHUB_WORKSPACE/dist/model.safetensors" --output unexpected.json 2> incorrect.stderr
+          code="$?"
+          set -e
+          test "$code" = 2
+          jq -e '.error == "decode"' incorrect.stderr
+          test ! -e unexpected.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: preview-assets
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stage and publish the GitHub prerelease
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test "$(git rev-parse "$TAG^{commit}")" = "$GITHUB_SHA"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --draft --prerelease               --title "Scene Census $TAG" --notes-file dist/RELEASE_NOTES.md
+          fi
+          gh release edit "$TAG" --draft=false
+          gh release view "$TAG" --json isDraft,isPrerelease,url,assets --jq             'select(.isDraft == false and .isPrerelease == true and (.assets | length) == 8) | .url'
+          mkdir "$RUNNER_TEMP/published-scene-census"
+          gh release download "$TAG" --dir "$RUNNER_TEMP/published-scene-census"
+          cd "$RUNNER_TEMP/published-scene-census"
+          shasum -a 256 -c SHA256SUMS

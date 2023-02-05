@@ -180,8 +180,9 @@ def check_rows(rows, samples, predictor, recorded_metrics, replay):
                 or prediction["model"]["calibration_sha256"] != predictor.calibration_sha
                 or prediction["mode"]["domain"] != sample.domain):
             raise CensusError("binding", "Prediction does not match source, image or model")
+        production = pq_stats(row["truth"], prediction)
         for category, values in reference_pq(row["truth"], prediction).items():
-            if not np.allclose(values, pq_stats(row["truth"], prediction)[category], rtol=0, atol=1e-9):
+            if not np.allclose(values, production[category], rtol=0, atol=1e-9):
                 raise CensusError("oracle", "Independent panoptic statistics differ")
         if replay and prediction != predictor.predict(image, metadata, domain=sample.domain):
             raise CensusError("replay", "Stored prediction differs from exact model replay")
