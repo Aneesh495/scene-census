@@ -142,7 +142,7 @@ def main():
             with sync_playwright() as driver:
                 executable = os.environ.get("SCENE_CHROMIUM")
                 browser = driver.chromium.launch(executable_path=executable, args=["--no-sandbox"])
-                page = browser.new_page(viewport={"width": 1360, "height": 900}, accept_downloads=True)
+                page = browser.new_page(viewport={"width": 1360, "height": 900}, accept_downloads=True, base_url=url)
                 receipt = exercise(page, url, args.acceptance / "panorama", args.output)
                 browser.close()
             receipt["source"] = load_json(args.acceptance / "receipt.json")["source"]
