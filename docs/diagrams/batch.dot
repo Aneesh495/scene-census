@@ -1,0 +1,20 @@
+digraph batch {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Snapshot inputs"];
+  n1 [label="Pending"];
+  n2 [label="Check source digest"];
+  n3 [label="Infer and export"];
+  n4 [label="Completed"];
+  n5 [label="Typed failure"];
+  n6 [label="Pause between items"];
+  n0 -> n1;
+  n1 -> n2;
+  n2 -> n3;
+  n2 -> n5;
+  n3 -> n4;
+  n3 -> n5;
+  n4 -> n6;
+  n6 -> n1;
+}

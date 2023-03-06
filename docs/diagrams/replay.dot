@@ -1,0 +1,17 @@
+digraph replay {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Regenerate truth"];
+  n1 [label="Evaluate captured masks"];
+  n2 [label="Pixel histogram metrics"];
+  n3 [label="Independent run intersections"];
+  n4 [label="Replay checkpoint"];
+  n5 [label="Verify receipt"];
+  n0 -> n1;
+  n1 -> n2;
+  n1 -> n3;
+  n2 -> n5;
+  n3 -> n5;
+  n4 -> n5;
+}

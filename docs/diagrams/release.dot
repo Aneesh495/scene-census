@@ -1,0 +1,17 @@
+digraph release {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Exact tagged checkout"];
+  n1 [label="Hosted CPU campaign"];
+  n2 [label="Isolated wheel install"];
+  n3 [label="Draft assets and hashes"];
+  n4 [label="Published prerelease"];
+  n5 [label="Download verification"];
+  n0 -> n1;
+  n1 -> n2;
+  n1 -> n3;
+  n2 -> n3;
+  n3 -> n4;
+  n4 -> n5;
+}

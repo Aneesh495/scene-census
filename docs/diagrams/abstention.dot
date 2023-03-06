@@ -1,0 +1,16 @@
+digraph abstention {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Calibration observations"];
+  n1 [label="Leaf and domain rules"];
+  n2 [label="Proposal descriptor"];
+  n3 [label="Confidence and distance"];
+  n4 [label="Supported leaf"];
+  n5 [label="Unknown"];
+  n0 -> n1;
+  n1 -> n3;
+  n2 -> n3;
+  n3 -> n4;
+  n3 -> n5;
+}

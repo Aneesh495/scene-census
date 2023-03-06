@@ -1,0 +1,15 @@
+digraph coordinates {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Raw file raster"];
+  n1 [label="Upright RGB raster"];
+  n2 [label="Model letterbox"];
+  n3 [label="Upright masks"];
+  n4 [label="Original pixel annotation"];
+  n0 -> n1;
+  n1 -> n2;
+  n2 -> n3;
+  n3 -> n4;
+  n0 -> n4;
+}
