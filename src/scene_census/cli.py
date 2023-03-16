@@ -38,21 +38,24 @@ def parser():
     batch = tasks.add_parser("batch", help="process or resume a frozen folder")
     batch.add_argument("folder", type=Path)
     batch.add_argument("--limit", type=int)
-    for command in (calibrate, infer, batch):
+    evaluate = tasks.add_parser("evaluate", help="score a checkpoint on the frozen test split")
+    for command in (calibrate, infer, batch, evaluate):
         command.add_argument("--output", type=Path, required=True)
-    calibrate.add_argument("--manifest", type=Path)
-    calibrate.add_argument("--corpus", type=Path)
+    for command in (calibrate, evaluate):
+        command.add_argument("--manifest", type=Path)
+        command.add_argument("--corpus", type=Path)
     web = tasks.add_parser("review", help="start the loopback photo workbench")
     web.add_argument("--port", type=int, default=8765)
     web.add_argument("--database", type=Path, default=Path("review-data/workspace.sqlite"))
     web.add_argument("--initial", type=Path)
-    for command in (calibrate, infer, batch, web):
+    for command in (calibrate, infer, batch, web, evaluate):
         command.add_argument("--model", type=Path, default=Path(DEFAULT_MODEL))
         command.add_argument("--device", choices=("cpu", "mps", "cuda"), default="cpu")
     for command in (infer, batch, web):
         command.add_argument("--calibration", type=Path)
         command.add_argument("--tile", action="store_true")
         command.add_argument("--domain", default="standard")
+    evaluate.add_argument("--calibration", type=Path)
     acceptance = tasks.add_parser("acceptance", help="run the matched CPU preview campaign")
     acceptance.add_argument("--output", type=Path, required=True)
     acceptance.add_argument("--source", required=True)
@@ -129,6 +132,22 @@ def execute(args):
             samples = [sample for sample in corpus if sample.split == "calibration"]
         return fit(model, args.output, samples)
 
+    if args.command == "evaluate":
+        from .evidence import evaluate, photo_split, results, synthetic_test, write_rows
+        from .io import file_hash, write_json
+        dataset_option(args)
+        manifest_hash, photos = photo_split(args.corpus, args.manifest)
+        samples = [sample for sample in photos if sample.split == "test"] if photos else synthetic_test()
+        rows, timing = evaluate(model, samples)
+        results_path = args.output / "evaluation.json.gz"
+        write_rows(results_path, rows)
+        summary = {"version": 1, "model_sha256": model.model_sha, "source": model.meta["source"],
+                   "calibration_sha256": model.calibration_sha, "manifest_records_sha256": manifest_hash,
+                   "device": args.device, "predictions_sha256": file_hash(results_path),
+                   "metrics": results(rows), "performance": timing}
+        write_json(args.output / "metrics.json", summary)
+        return {"output": str(args.output), "model": model.model_sha, "images": len(samples),
+                "pq": summary["metrics"]["all"]["pq"]}
     if args.command == "infer":
         from .io import write_json
         result = model.file(args.image, tile=args.tile, domain=args.domain)

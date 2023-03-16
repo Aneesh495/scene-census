@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from safetensors import safe_open
+from safetensors import SafetensorError, safe_open
 import torch
 from torch.nn.functional import interpolate
 
@@ -62,6 +62,9 @@ class Predictor:
     def __init__(self, path, calibration=None, device="cpu", threads=2):
         if device not in {"cpu", "mps", "cuda"} or not 1 <= threads <= 8:
             raise CensusError("device", "Unknown device or thread budget")
+        if device == "cuda" and not torch.cuda.is_available() or (
+                device == "mps" and not torch.backends.mps.is_available()):
+            raise CensusError("device", f"{device} is unavailable")
         self.path = Path(path)
         if self.path.stat().st_size > 20_000_000:
             raise CensusError("checkpoint", "Checkpoint exceeds the parameter budget")
@@ -73,7 +76,7 @@ class Predictor:
                     raise ValueError("model version")
                 self.network = CensusNet(self.meta["detector"], self.meta["profile"]).to(device)
                 self.network.load_state_dict({key: artifact.get_tensor(key) for key in artifact.keys()})
-        except (KeyError, TypeError, ValueError, RuntimeError) as error:
+        except (KeyError, TypeError, ValueError, RuntimeError, SafetensorError) as error:
             raise CensusError("checkpoint", f"Invalid or incompatible model: {error}") from error
         self.network.eval()
         self.device = device

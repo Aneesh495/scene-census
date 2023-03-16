@@ -4,10 +4,11 @@ import fcntl
 from pathlib import Path
 from threading import Event
 
-from .io import CensusError, bounded_read, digest, load_json, write_json
+from .io import CensusError, atomic_write, bounded_read, canonical, digest, load_json, write_json
 
 FORMATS = {".jpg", ".jpeg", ".png", ".webp"}
 LIMIT = 2000
+RESULT_BYTE_LIMIT = 400_000_000
 
 
 def discover(root):
@@ -51,6 +52,7 @@ def run_batch(root, output, predictor, *, tile=False, domain="standard", stop=No
                 path.relative_to(root).as_posix(): snapshot(path) for path in discover(root)}}
             write_json(ledger, record)
         processed = 0
+        output_bytes = sum(item.get("bytes", 0) for item in record["items"].values())
         for name, item in record["items"].items():
             if item["status"] != "pending":
                 continue
@@ -64,8 +66,12 @@ def run_batch(root, output, predictor, *, tile=False, domain="standard", stop=No
                 if result["image"]["sha256"] != item["sha256"]:
                     raise CensusError("changed_input", "Input changed during inference")
                 result_name = digest(name.encode()) + ".json"
-                write_json(output / "predictions" / result_name, result)
-                item.update(status="complete", result="predictions/" + result_name)
+                payload = canonical(result) + b"\n"
+                if output_bytes + len(payload) > RESULT_BYTE_LIMIT:
+                    raise CensusError("batch_storage", "Batch exhausted its result storage budget")
+                atomic_write(output / "predictions" / result_name, payload)
+                output_bytes += len(payload)
+                item.update(status="complete", result="predictions/" + result_name, bytes=len(payload))
             except (OSError, CensusError) as error:
                 item.update(status="error", code=getattr(error, "code", "read"), message=str(error))
             processed += 1
