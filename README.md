@@ -28,7 +28,7 @@ Published wheels and checkpoints are on [GitHub Releases](https://github.com/Ane
 | Abstained proposal | Unknown |
 | Explicitly unsupported examples | People, road vehicles and buildings |
 
-The default downloadable model learns on procedural harbors. The licensed COCO pilot fits separate boat and bird models on a much smaller set of real photographs. A single-frame 18 MB, 8 megapixel limit applies. There is no identity or sensitive attribute inference. Unknown indicates insufficient class support for a proposal. Objects with no proposal remain undetected. Tiny, crowded, heavily occluded, low-light, unfamiliar and wide-aspect imagery can fail. The generated aerial and underwater treatments are controlled stress cases.
+The default downloadable model learns on procedural harbors. The licensed COCO pilot fits separate boat and bird models on 37 real photographs. Its weights are available as `photo-model.safetensors` with matching `photo-calibration.json`. A single-frame 18 MB, 8 megapixel limit applies. There is no identity or sensitive attribute inference. Unknown indicates insufficient class support for a proposal. Objects with no proposal remain undetected. Tiny, crowded, heavily occluded, low-light, unfamiliar and wide-aspect imagery can fail. The generated aerial and underwater treatments are controlled stress cases.
 
 ## Reproduce the evidence
 
