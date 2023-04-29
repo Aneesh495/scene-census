@@ -8,7 +8,7 @@ test "$mode" = "$source_sha"
 test -z "$(git status --porcelain --untracked-files=no)"
 test ! -e "$out/SHA256SUMS"
 if [ -n "${SCENE_PREFLIGHT_WHEEL:-}" ]; then
-  test "$(basename "$SCENE_PREFLIGHT_WHEEL")" = scene_census-0.1.0rc2-py3-none-any.whl
+  test "$(basename "$SCENE_PREFLIGHT_WHEEL")" = scene_census-0.1.0rc3-py3-none-any.whl
   cp "$SCENE_PREFLIGHT_WHEEL" "$out/"
 else
   .venv/bin/python -m build --wheel --outdir "$out"
@@ -24,6 +24,6 @@ cp "$campaign/browser/review-mobile.png" "$out/review-mobile.png"
 (
   cd "$out"
   shasum -a 256 RELEASE_NOTES.md calibration.json model.safetensors review-desktop.png review-mobile.png     photo-calibration.json photo-model.safetensors scene-census-campaign.tar.gz \
-    scene_census-0.1.0rc2-py3-none-any.whl > SHA256SUMS
+    scene_census-0.1.0rc3-py3-none-any.whl > SHA256SUMS
   shasum -a 256 -c SHA256SUMS
 )
