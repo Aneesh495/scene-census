@@ -126,6 +126,15 @@ function select(ident) {
   const item = scene().segments.find((entry) => entry.id === ident);
   $("box-edit").value = item ? item.box.join(", ") : "";
   if (item) $("category").value = item.category;
+  const detail = $("segment-detail");
+  detail.hidden = !item || item.category !== 8 || item.edited;
+  const prior = state.categories.get(item?.prior_leaf);
+  const distance = item?.open_distance;
+  detail.textContent = detail.hidden ? "" : [
+    "Model abstained.",
+    prior ? `Top supported class: ${prior.name}.` : "",
+    typeof distance === "number" ? `Descriptor distance: ${distance.toFixed(3)}.` : "",
+  ].filter(Boolean).join(" ");
   for (const name of ["relabel", "delete", "resize", "erase"]) $(name).disabled = !item;
   makeOverlay();
   listSegments();
@@ -152,7 +161,7 @@ function listSegments() {
     swatch.style.backgroundColor = category.color;
     const info = document.createElement("small");
     info.textContent = item.edited ? "edited" : category.kind === "stuff" ? `${item.area.toLocaleString()} px` :
-      `${Math.round(item.score * 100)}%`;
+      category.kind === "unknown" ? "Abstained" : `Score ${item.score.toFixed(2)}`;
     row.prepend(swatch);
     row.append(info);
     list.append(row);

@@ -50,7 +50,22 @@ def paint_object(draw, category, x, y, scale, color):
         draw.line((xy(1, 12), xy(7, 19), xy(2, 23)), fill=color, width=max(1, int(scale * 2)))
 
 
-def harbor(index, split, domain="standard", panorama=False):
+def paint_exposure(draw, x, y, scale, variant, color):
+    def point(dx, dy):
+        return int(x + scale * dx), int(y + scale * dy)
+
+    if variant == 0:
+        draw.ellipse((point(-12, -10), point(13, 9)), fill=color)
+    elif variant == 1:
+        draw.polygon([point(-13, -10), point(13, -10), point(5, 8), point(-5, 8)], fill=color)
+        draw.line((point(3, 7), point(4, 17), point(-2, 23)), fill=color, width=max(1, int(scale * 2)))
+    else:
+        draw.polygon([point(-3, -12), point(3, -12), point(3, -3), point(12, -3), point(12, 3),
+                      point(3, 3), point(3, 12), point(-3, 12), point(-3, 3), point(-12, 3),
+                      point(-12, -3), point(-3, -3)], fill=color)
+
+
+def harbor(index, split, domain="standard", panorama=False, exposure=False):
     if split not in SPLITS or domain not in DOMAINS or not 0 <= index < 10_000:
         raise CensusError("fixture", "Unknown fixture split, domain or index")
     block = SPLITS.index(split)
@@ -98,6 +113,21 @@ def harbor(index, split, domain="standard", panorama=False):
         paint_object(ImageDraw.Draw(initial), category, x, y, scale, 1)
         paint_object(id_draw, category, x, y, scale, item_id)
         objects.append((category, int(np.count_nonzero(initial))))
+    if exposure and split == "train" and index % 4 != 0:
+        extra = np.random.default_rng(40131 + index)
+        x = extra.integers(18, width - 18)
+        y = extra.uniform(.16, .48) * height if index % 5 else extra.uniform(.6, .85) * height
+        scale = extra.uniform(.46, 1.13)
+        palette = ((173, 76, 174), (235, 139, 165), (48, 45, 59), (149, 75, 70),
+                   (223, 202, 152), (112, 147, 98))
+        color = tuple(np.uint8(np.clip(np.array(palette[index % len(palette)]) + extra.integers(-22, 23, 3),
+                                       0, 255)))
+        variant = (index // 3) % 3
+        paint_exposure(canvas, x, y, scale, variant, color)
+        initial = Image.new("1", (width, height))
+        paint_exposure(ImageDraw.Draw(initial), x, y, scale, variant, 1)
+        paint_exposure(id_draw, x, y, scale, variant, count + 1)
+        objects.append((UNKNOWN, int(np.count_nonzero(initial))))
     pixels = np.asarray(image, dtype=np.float32)
     if domain == "low-light":
         pixels = pixels * .26 + random.normal(0, 5, (height, width, 1))
@@ -119,14 +149,16 @@ def harbor(index, split, domain="standard", panorama=False):
             segments.append(segment(visible, category, 200 + category))
     identifier = f"{split}-{domain}-{index:04d}" + ("-panorama" if panorama else "")
     return Sample(identifier, split, site, domain, image, document(width, height, segments),
-                  {"kind": "procedural", "generator": "harbor-v1", "index": index,
+                  {"kind": "procedural", "generator": "harbor-exposure-v1" if exposure and split == "train" else "harbor-v1",
+                   "index": index,
                    "panorama": panorama, "license": "CC0-1.0", "creator": "Scene Census"})
 
 
-def split_plan(examples=256):
+def split_plan(examples=256, exposure=False):
     if not 32 <= examples <= 2048:
         raise CensusError("examples", "Training examples must be between 32 and 2048")
-    return {"version": 1, "generator": "harbor-v1", "train": list(range(examples)),
+    return {"version": 1, "generator": "harbor-exposure-v1" if exposure else "harbor-v1",
+            "train": list(range(examples)),
             "calibration": list(range(32)), "test": list(range(12)), "domains": list(DOMAINS)}
 
 
@@ -214,9 +246,10 @@ def training_tensors(sample, size):
         category = entry["category"]
         if category in STUFF:
             scene[visible] = STUFF.index(category)
-        elif category in THINGS:
+        elif category in (*THINGS, UNKNOWN):
             ys, xs = np.nonzero(visible)
-            objects.append((THINGS.index(category),
+            label = THINGS.index(category) if category in THINGS else -1
+            objects.append((label,
                             [xs.min() / size, ys.min() / size, (xs.max() + 1) / size, (ys.max() + 1) / size],
                             visible))
     objects.sort(key=lambda item: int(item[2].sum()), reverse=True)
