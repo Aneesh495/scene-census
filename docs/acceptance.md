@@ -24,3 +24,7 @@ The abstention curve matches emitted thing proposals at box IoU 0.50. Coverage a
 Run `scene-census verify PATH --source SHA --corpus data/coco-pilot --manifest data/coco-pilot/manifest.json`. Default verification checks bytes, provenance, schemas, independent mask metrics and recomputed summaries. On the recorded platform it also reruns every prediction. `--negatives` tests replay defenses with changed ground truth, wrong class, wrong frame size, overlapping masks and omitted masks. The negative cases rebuild the evidence stream digest and rebuild metrics when valid.
 
 The original proposal list, class probabilities and descriptor distances are diagnostics. Captured boxes, panoptic masks and counts against the frozen reference are the measured outputs. A trained artifact can fail the narrow benchmark and still be a valid preview artifact.
+
+## Failed candidate retained
+
+The preview.1 tag ran the hosted CPU campaign and browser proof. Its isolated install exposed an undeclared dependency: the SafeTensors PyTorch adapter imports `packaging`. The run stopped before publication. Preview.2 declares the dependency and imports the runtime in the clean wheel environment before training. Its release-stage wheel is the same file used by the preflight. [Failed candidate run](https://github.com/Aneesh495/scene-census/actions/runs/50900136610)

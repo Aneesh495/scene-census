@@ -25,6 +25,15 @@ jobs:
           make bootstrap test
           uv pip install --no-cache --python .venv/bin/python playwright==1.58.0
           .venv/bin/playwright install --with-deps chromium
+      - name: Build and preflight the exact wheel outside the checkout
+        run: |
+          .venv/bin/python -m build --wheel --outdir "$RUNNER_TEMP/preflight-dist"
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.13
+          uv pip install --no-cache --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          uv pip install --no-cache preflight-dist/scene_census-0.1.0rc2-py3-none-any.whl
+          .venv/bin/python -c 'from scene_census.training import train; from scene_census.web import Station'
+          .venv/bin/scene-census --help
       - name: Run and independently replay the exact source
         run: |
           make acceptance
@@ -32,13 +41,11 @@ jobs:
           make browser
           .venv/bin/python -m pip freeze > runs/acceptance/dependencies.txt 2>/dev/null || uv pip freeze > runs/acceptance/dependencies.txt
       - name: Build release assets
-        run: make release
+        run: SCENE_PREFLIGHT_WHEEL="$RUNNER_TEMP/preflight-dist/scene_census-0.1.0rc2-py3-none-any.whl" make release
       - name: Install the wheel from a clean directory and exercise demo and corrupt input
         run: |
           cd "$RUNNER_TEMP"
-          uv venv --python 3.13
-          uv pip install --no-cache --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
-          uv pip install --no-cache "$GITHUB_WORKSPACE/dist/scene_census-0.1.0rc1-py3-none-any.whl"
+          cmp preflight-dist/scene_census-0.1.0rc2-py3-none-any.whl "$GITHUB_WORKSPACE/dist/scene_census-0.1.0rc2-py3-none-any.whl"
           .venv/bin/scene-census demo --model "$GITHUB_WORKSPACE/dist/model.safetensors" --calibration "$GITHUB_WORKSPACE/dist/calibration.json" --output fresh-demo
           cmp fresh-demo/prediction.json "$GITHUB_WORKSPACE/runs/acceptance/panorama/prediction.json"
           printf 'invalid image' > incorrect.jpg
