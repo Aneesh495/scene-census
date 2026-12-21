@@ -3,14 +3,17 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+import json
+
 import numpy as np
 from PIL import Image, ImageDraw
 
 from .geometry import Frame, document, segment, validate
-from .io import CensusError, bounded_read, canonical, decode, digest, file_hash, load_json
+from .io import CensusError, bounded_read, canonical, decode, digest, load_json
 from .taxonomy import STUFF, THINGS, UNKNOWN
 
 DOMAINS = ("standard", "low-light", "aerial-style", "illustration", "underwater-style", "extreme-wide")
+CORPUS_PIXEL_LIMIT = 120_000_000
 SPLITS = ("train", "calibration", "test")
 BAR = ((144, 192, 222), (41, 114, 141), (172, 145, 109), (72, 114, 77))
 
@@ -147,6 +150,7 @@ def frozen_manifest(root, path):
     splits = {}
     seen_ids, seen_images, perceptual = set(), set(), []
     samples = []
+    decoded_pixels = 0
     for record in records:
         fields = ("id", "image", "annotations", "image_sha256", "annotation_sha256",
                   "split", "site", "sequence", "photographer", "country", "domain",
@@ -173,10 +177,14 @@ def frozen_manifest(root, path):
         if any(root not in value.parents for value in paths):
             raise CensusError("path", "Manifest paths must remain inside the corpus")
         image_bytes = bounded_read(paths[0])
-        if digest(image_bytes) != record["image_sha256"] or file_hash(paths[1]) != record["annotation_sha256"]:
+        annotation_bytes = bounded_read(paths[1], 8_000_000)
+        if digest(image_bytes) != record["image_sha256"] or digest(annotation_bytes) != record["annotation_sha256"]:
             raise CensusError("hash", "Licensed corpus payload does not match the manifest")
         image, metadata = decode(image_bytes)
-        annotation = load_json(paths[1])
+        decoded_pixels += image.width * image.height
+        if decoded_pixels > CORPUS_PIXEL_LIMIT:
+            raise CensusError("corpus_limit", "Decoded corpus exceeds the in-memory pixel budget")
+        annotation = json.loads(annotation_bytes)
         validate(annotation)
         if metadata["upright"] != annotation["size"] or annotation.get("coordinates") != "upright":
             raise CensusError("alignment", "Training labels must name the exact upright raster")

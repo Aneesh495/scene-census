@@ -16,5 +16,7 @@ for detector in dense query; do
       --corpus "$corpus" --manifest "$manifest" --output "$target"
     .venv/bin/scene-census calibrate --device "$SCENE_DEVICE" --model "$target/model.safetensors" \
       --corpus "$corpus" --manifest "$manifest" --output "$target/calibration.json"
+    .venv/bin/scene-census evaluate --device "$SCENE_DEVICE" --model "$target/model.safetensors" \
+      --calibration "$target/calibration.json" --corpus "$corpus" --manifest "$manifest" --output "$target/test"
   done
 done
