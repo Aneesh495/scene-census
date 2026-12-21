@@ -1,0 +1,16 @@
+digraph query {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Learned slots"];
+  n1 [label="Pyramid context"];
+  n2 [label="Cross-attention"];
+  n3 [label="Box and class cost"];
+  n4 [label="Hungarian assignment"];
+  n5 [label="Shared losses"];
+  n0 -> n2;
+  n1 -> n2;
+  n2 -> n3;
+  n3 -> n4;
+  n4 -> n5;
+}

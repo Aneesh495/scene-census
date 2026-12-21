@@ -1,0 +1,20 @@
+digraph pyramid {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="RGB letterbox"];
+  n1 [label="Stride 4"];
+  n2 [label="Stride 8"];
+  n3 [label="Stride 16"];
+  n4 [label="FPN fusion"];
+  n5 [label="Stuff and mask heads"];
+  n6 [label="Proposal head"];
+  n0 -> n1;
+  n1 -> n2;
+  n2 -> n3;
+  n3 -> n4;
+  n2 -> n4;
+  n1 -> n4;
+  n4 -> n5;
+  n4 -> n6;
+}

@@ -1,0 +1,17 @@
+digraph pipeline {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Licensed manifest"];
+  n1 [label="Frozen splits"];
+  n2 [label="Feature pyramid"];
+  n3 [label="Panoptic outputs"];
+  n4 [label="Review station"];
+  n5 [label="Independent replay"];
+  n0 -> n1;
+  n1 -> n2;
+  n2 -> n3;
+  n3 -> n4;
+  n1 -> n5;
+  n3 -> n5;
+}

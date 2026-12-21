@@ -1,0 +1,18 @@
+digraph review {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Photo and model digest"];
+  n1 [label="Immutable prediction"];
+  n2 [label="Current edit revision"];
+  n3 [label="Apply proposed edit"];
+  n4 [label="Commit or conflict"];
+  n5 [label="Export"];
+  n0 -> n1;
+  n1 -> n2;
+  n2 -> n3;
+  n3 -> n4;
+  n4 -> n2;
+  n2 -> n5;
+  n1 -> n5;
+}

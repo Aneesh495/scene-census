@@ -1,0 +1,17 @@
+digraph dense {
+  rankdir=LR; bgcolor="#ffffff"; pad=".2";
+  node [shape=box style="rounded,filled" fillcolor="#ecf2e7" color="#4b6551" fontname="Helvetica"];
+  edge [color="#4b6551" arrowsize=".7"];
+  n0 [label="Fine feature grid"];
+  n1 [label="Dense proposal states"];
+  n2 [label="Target centers"];
+  n3 [label="Distance matrix"];
+  n4 [label="Hungarian assignment"];
+  n5 [label="Shared losses"];
+  n0 -> n1;
+  n0 -> n3;
+  n2 -> n3;
+  n3 -> n4;
+  n4 -> n5;
+  n1 -> n5;
+}
