@@ -260,6 +260,7 @@ $("folder").addEventListener("change", () => {
   if (state.batch?.working) return tell("Pause the current folder before selecting another");
   state.batch = { files, index: 0, failed: 0, paused: false, working: false, settings: settings() };
   $("batch-status").hidden = false;
+  $("pause").disabled = false;
   attempt(batch);
 });
 async function batch() {
