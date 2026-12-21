@@ -28,3 +28,5 @@ The original proposal list, class probabilities and descriptor distances are dia
 ## Failed candidate retained
 
 The preview.1 tag ran the hosted CPU campaign and browser proof. Its isolated install exposed an undeclared dependency: the SafeTensors PyTorch adapter imports `packaging`. The run stopped before publication. Preview.2 declares the dependency and imports the runtime in the clean wheel environment before training. Its release-stage wheel is the same file used by the preflight. [Failed candidate run](https://github.com/Aneesh495/scene-census/actions/runs/50900136610)
+
+The preview.2 release passed its hosted replay. A Mac replay exposed platform-specific PNG encoding bytes even though the reconstructed RGB rasters and annotations matched. Preview.3 archives the exact evaluated rasters. Verification checks both the archived encoded file digests and independently reconstructed pixels. The same stored inputs can therefore be verified on either platform. [Preview.2 run](https://github.com/Aneesh495/scene-census/actions/runs/50902159205)

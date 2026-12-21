@@ -12,7 +12,7 @@ receipt = load_json(args.campaign / "receipt.json")
 browser = load_json(args.campaign / "browser" / "browser.json")
 verification = load_json(args.campaign / "verify.json")
 default = receipt["model_runs"]["synthetic-dense-tiny-413"]
-print(f"""# Scene Census v0.1.0-preview.2
+print(f"""# Scene Census v0.1.0-preview.3
 
 Source `{receipt['source']}`. CPU preview for local panoptic review and reproducible from-scratch experiments.
 
@@ -39,7 +39,7 @@ Use Python 3.13 in an isolated environment. Linux users can install the pinned C
 ```sh
 uv venv --python 3.13
 uv pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0  # Linux only
-uv pip install ./scene_census-0.1.0rc2-py3-none-any.whl
+uv pip install ./scene_census-0.1.0rc3-py3-none-any.whl
 .venv/bin/scene-census demo --model model.safetensors --calibration calibration.json --output demo
 .venv/bin/scene-census review --model model.safetensors --calibration calibration.json --initial demo/panorama.png --tile
 ```

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from copy import deepcopy
 import gzip
+import math
 from pathlib import Path
 import platform
 import re
@@ -16,7 +17,8 @@ from .calibrate import fit
 from .cli import demo_run
 from .dataset import DOMAINS, frozen_manifest, harbor, split_plan
 from .geometry import validate
-from .io import CensusError, atomic_write, canonical, decode, digest, file_hash, load_json, png_bytes, write_json
+from .io import (CensusError, atomic_write, bounded_read, canonical, decode, digest, file_hash, load_json,
+                 png_bytes, write_json)
 from .metrics import pq_stats, report
 from .oracle import reference_pq
 from .predict import Predictor, box_iou
@@ -29,6 +31,7 @@ STEPS = 620
 PHOTO_STEPS = 400
 SOURCE = re.compile(r"[0-9a-f]{40}")
 MAX_EVIDENCE = 120_000_000
+EVIDENCE_VERSION = 2
 
 
 def write_rows(path, rows):
@@ -56,6 +59,37 @@ def synthetic_test():
 
 def sample_payload(sample):
     return png_bytes(sample.image)
+
+
+def freeze_rasters(output, samples):
+    path = output / "inputs"
+    payloads = {}
+    for sample in samples:
+        payload = sample_payload(sample)
+        atomic_write(path / (digest(sample.id.encode()) + ".png"), payload)
+        payloads[sample.id] = payload
+    return payloads
+
+
+def load_rasters(output, samples):
+    payloads = {}
+    for sample in samples:
+        payload = bounded_read(output / "inputs" / (digest(sample.id.encode()) + ".png"))
+        image, metadata = decode(payload)
+        if metadata["raw"] != list(sample.image.size) or image.tobytes() != sample.image.tobytes():
+            raise CensusError("input_pixels", "Archived raster differs from independently reconstructed source pixels")
+        payloads[sample.id] = payload
+    return payloads
+
+
+def scores_equal(left, right):
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(scores_equal(left[key], right[key]) for key in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(scores_equal(a, b) for a, b in zip(left, right))
+    if type(left) is float and type(right) is float:
+        return math.isclose(left, right, rel_tol=0, abs_tol=1e-12)
+    return type(left) is type(right) and left == right
 
 
 def device_peak():
@@ -100,10 +134,10 @@ def results(rows):
             "abstention": {domain: sweep(items) for domain, items in grouped.items()}}
 
 
-def evaluate(predictor, samples):
+def evaluate(predictor, samples, payloads=None):
     rows, latencies = [], []
     for sample in samples:
-        payload = sample_payload(sample)
+        payload = payloads[sample.id] if payloads is not None else sample_payload(sample)
         image, metadata = decode(payload)
         start = time.perf_counter()
         prediction = predictor.predict(image, metadata, tile=False, domain=sample.domain)
@@ -124,11 +158,13 @@ def acceptance(output, source, corpus=None, manifest=None):
         raise CensusError("output_exists", "Choose a clean acceptance directory")
     photo_hash, photos = photo_split(corpus, manifest)
     test_samples = synthetic_test()
+    photo_tests = [sample for sample in photos if sample.split == "test"] if photos else []
+    inputs = freeze_rasters(output, test_samples + photo_tests)
     suites = [("synthetic", kind, "tiny", seed) for kind in ("dense", "query") for seed in SEEDS]
     suites.append(("synthetic", "dense", "small", SEEDS[0]))
     if photos is not None:
         suites.extend(("coco-pilot", kind, "tiny", seed) for kind in ("dense", "query") for seed in SEEDS)
-    receipt = {"version": 1, "source": source,
+    receipt = {"version": EVIDENCE_VERSION, "source": source,
                "environment": {"platform": platform.platform(), "machine": platform.machine(),
                                "python": platform.python_version()},
                "geometry": geometry_trials(), "gradients": gradient_trials(), "golden": golden_cases(),
@@ -142,8 +178,8 @@ def acceptance(output, source, corpus=None, manifest=None):
         candidates = [sample for sample in photos if sample.split == "calibration"] if photo_run else None
         fit(Predictor(path / "model.safetensors"), path / "calibration.json", candidates)
         model = Predictor(path / "model.safetensors", path / "calibration.json")
-        samples = [sample for sample in photos if sample.split == "test"] if photo_run else test_samples
-        rows, performance = evaluate(model, samples)
+        samples = photo_tests if photo_run else test_samples
+        rows, performance = evaluate(model, samples, inputs)
         score = results(rows)
         rows_path = path / "evaluation.json.gz"
         write_rows(rows_path, rows)
@@ -163,13 +199,13 @@ def acceptance(output, source, corpus=None, manifest=None):
     return {"models": len(suites), "geometry_cases": receipt["geometry"]["cases"], "source": source}
 
 
-def check_rows(rows, samples, predictor, recorded_metrics, replay):
+def check_rows(rows, samples, inputs, predictor, recorded_metrics, replay):
     expected = [sample.id for sample in samples]
     if [row["id"] for row in rows] != expected:
         raise CensusError("membership", "Evaluation membership or ordering changed")
     for row, sample in zip(rows, samples):
         prediction = row["prediction"]
-        payload = sample_payload(sample)
+        payload = inputs[sample.id]
         if (row["site"] != sample.site or row["domain"] != sample.domain
                 or row["image_sha256"] != digest(payload) or row["truth"] != sample.annotation):
             raise CensusError("ground_truth", "Ground truth, split or input provenance changed")
@@ -186,11 +222,11 @@ def check_rows(rows, samples, predictor, recorded_metrics, replay):
                 raise CensusError("oracle", "Independent panoptic statistics differ")
         if replay and prediction != predictor.predict(image, metadata, domain=sample.domain):
             raise CensusError("replay", "Stored prediction differs from exact model replay")
-    if canonical(results(rows)) != canonical(recorded_metrics):
+    if not scores_equal(results(rows), recorded_metrics):
         raise CensusError("metrics", "Recomputed metrics disagree with the receipt")
 
 
-def semantic_negative_controls(rows, samples, predictor, recorded_metrics):
+def semantic_negative_controls(rows, samples, inputs, predictor, recorded_metrics):
     class_change = deepcopy(rows)
     truth_change = deepcopy(rows)
     omission = deepcopy(rows)
@@ -215,7 +251,7 @@ def semantic_negative_controls(rows, samples, predictor, recorded_metrics):
                 rebuilt_metrics = results(edited)
             except (ValueError, KeyError):
                 rebuilt_metrics = recorded_metrics
-            check_rows(edited, samples, predictor, rebuilt_metrics, replay=True)
+            check_rows(edited, samples, inputs, predictor, rebuilt_metrics, replay=True)
         except (ValueError, KeyError) as error:
             rejected[label] = {"rebuilt_hash": rehashed, "reason": getattr(error, "code", str(error))}
         else:
@@ -226,7 +262,7 @@ def semantic_negative_controls(rows, samples, predictor, recorded_metrics):
 def verify(directory, source, corpus=None, manifest=None, negatives=False):
     directory = Path(directory)
     receipt = load_json(directory / "receipt.json")
-    if receipt["version"] != 1 or receipt["source"] != source or not SOURCE.fullmatch(source):
+    if receipt["version"] not in (1, EVIDENCE_VERSION) or receipt["source"] != source or not SOURCE.fullmatch(source):
         raise CensusError("source", "Receipt does not bind the requested source")
     photo_hash, photos = photo_split(corpus, manifest)
     if receipt["photo_manifest_records_sha256"] != photo_hash:
@@ -244,6 +280,13 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
     same_platform = (receipt["environment"]["platform"], receipt["environment"]["machine"]) == (
         platform.platform(), platform.machine())
     replay = same_platform or negatives
+    samples_to_load = synthetic + ([sample for sample in photos if sample.split == "test"] if photos else [])
+    if receipt["version"] == EVIDENCE_VERSION:
+        inputs = load_rasters(directory, samples_to_load)
+    elif same_platform:
+        inputs = {sample.id: sample_payload(sample) for sample in samples_to_load}
+    else:
+        raise CensusError("legacy_platform", "Version 1 campaign verification needs the original build platform")
     rejected = {}
     for name, run in receipt["model_runs"].items():
         path = directory / "models" / name
@@ -274,14 +317,14 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
             raise CensusError("training", "Training receipt or frozen split does not match")
         samples = [sample for sample in photos if sample.split == "test"] if photo else synthetic
         rows = read_rows(path / "evaluation.json.gz")
-        check_rows(rows, samples, predictor, run["metrics"], replay)
+        check_rows(rows, samples, inputs, predictor, run["metrics"], replay)
         if negatives and name == "synthetic-dense-tiny-413":
-            rejected = semantic_negative_controls(rows, samples, predictor, run["metrics"])
+            rejected = semantic_negative_controls(rows, samples, inputs, predictor, run["metrics"])
     demonstration = directory / "panorama"
-    image, meta = decode((demonstration / "panorama.png").read_bytes())
+    image, meta = decode(bounded_read(demonstration / "panorama.png"))
     sample = harbor(4, "test", panorama=True)
-    if meta["sha256"] != digest(sample_payload(sample)):
-        raise CensusError("demo", "Panorama differs from its source fixture")
+    if image.size != sample.image.size or image.tobytes() != sample.image.tobytes():
+        raise CensusError("demo", "Panorama pixels differ from their source fixture")
     truth = load_json(demonstration / "truth.json")
     prediction = load_json(demonstration / "prediction.json")
     expected_truth = {**sample.annotation, "coordinates": "raw", "image": meta}
@@ -298,7 +341,7 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
             raise CensusError("demo", "Panorama inference replay differs")
     calculation = report([{"id": sample.id, "site": sample.site, "truth": truth, "prediction": prediction}],
                          bootstrap=0)
-    if calculation != load_json(demonstration / "metrics.json"):
+    if not scores_equal(calculation, load_json(demonstration / "metrics.json")):
         raise CensusError("demo", "Panorama metrics differ")
     return {"source": source, "models": len(expected), "geometry_cases": 10_000,
             "exact_model_replay": replay, "semantic_negative_controls": rejected}
