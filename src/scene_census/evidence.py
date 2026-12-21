@@ -14,7 +14,7 @@ import numpy as np
 
 from .calibrate import fit
 from .cli import demo_run
-from .dataset import DOMAINS, frozen_manifest, harbor
+from .dataset import DOMAINS, frozen_manifest, harbor, split_plan
 from .geometry import validate
 from .io import CensusError, atomic_write, canonical, decode, digest, file_hash, load_json, png_bytes, write_json
 from .metrics import pq_stats, report
@@ -255,13 +255,21 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
         training = load_json(path / "train.json")
         split = load_json(path / "split.json")
         photo = name.startswith("coco-pilot")
+        if photo:
+            expected_split = {"version": 1, "manifest_records_sha256": photo_hash,
+                              **{group: [sample.id for sample in photos if sample.split == group]
+                                 for group in ("train", "calibration", "test")}}
+        else:
+            expected_split = split_plan(training["config"]["examples"])
         if (predictor.meta["source"] != source or training["source"] != source
                 or training["steps"] != (PHOTO_STEPS if photo else STEPS)
                 or training["history"][-1]["step"] != training["steps"]
                 or training["weights_sha256"] != predictor.model_sha
-                or training["initialization"] != "random"
-                or not SOURCE.fullmatch(source) or len(training["initial_sha256"]) != 64
+                or training["initialization"] != "random" or split != expected_split
+                or len(training["initial_sha256"]) != 64
                 or training["seed"] != int(name.rsplit("-", 1)[1])
+                or any(predictor.meta[key] != training[key] for key in
+                       ("seed", "steps", "split_sha256", "initial_sha256", "detector", "profile"))
                 or predictor.meta["split_sha256"] != digest(canonical(split))):
             raise CensusError("training", "Training receipt or frozen split does not match")
         samples = [sample for sample in photos if sample.split == "test"] if photo else synthetic

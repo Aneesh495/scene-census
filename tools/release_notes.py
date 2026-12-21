@@ -21,8 +21,7 @@ Source `{receipt['source']}`. CPU preview for local panoptic review and reproduc
 | Campaign | Detector | Width profile | Seed | Images | PQ | Median CPU time |
 | --- | --- | --- | ---: | ---: | ---: | ---: |""")
 for name, run in receipt["model_runs"].items():
-    _, _, detector, profile, seed = name.rsplit("-", 4) if name.startswith("coco-") else (
-        "", *name.rsplit("-", 3))
+    _, detector, profile, seed = name.rsplit("-", 3)
     metrics = run["metrics"]["all"]
     print(f"| {run['suite']} | {detector} | {profile} | {seed} | {metrics['images']} | "
           f"{metrics['pq']:.4f} | {run['performance']['median_ms']:.1f} ms |")
@@ -45,7 +44,7 @@ uv pip install ./scene_census-0.1.0rc1-py3-none-any.whl
 .venv/bin/scene-census review --model model.safetensors --calibration calibration.json --initial demo/panorama.png --tile
 ```
 
-`scene-census-campaign.tar.gz` contains every checkpoint, calibrator, split, optimizer receipt, evaluated prediction set, per-class results, and browser evidence. The source checkout contains the licensed COCO pilot with image-level attribution. The default downloadable weights were trained on procedural harbors. The separate COCO pilot weights and results are in the campaign archive.
+`scene-census-campaign.tar.gz` contains every checkpoint, calibrator, split, optimizer receipt, evaluated prediction set, per-class results, and browser evidence. The source checkout contains the licensed COCO pilot with image-level attribution. The default downloadable weights were trained on procedural harbors. The 37-photo COCO pilot has separate `photo-model.safetensors` and `photo-calibration.json` assets. It contains 20 training, eight calibration and nine test photographs. Use those files with `scene-census review` to explore the photo pilot. All seeds and results are in the campaign archive.
 
 ## Open gates
 
