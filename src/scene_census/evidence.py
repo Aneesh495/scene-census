@@ -21,9 +21,10 @@ from .io import (CensusError, atomic_write, bounded_read, canonical, decode, dig
                  png_bytes, write_json)
 from .metrics import pq_stats, report
 from .oracle import reference_pq
-from .predict import Predictor, box_iou
+from .novelty import best_unknown_box, novelty_counts, object_matches
+from .predict import Predictor
 from .proofs import batch_trial, geometry_trials, golden_cases, gradient_trials
-from .taxonomy import BY_ID, THINGS, UNKNOWN
+from .taxonomy import BY_ID, UNKNOWN
 from .training import TrainingConfig, train
 
 SEEDS = (413, 719, 1153)
@@ -31,7 +32,7 @@ STEPS = 620
 PHOTO_STEPS = 400
 SOURCE = re.compile(r"[0-9a-f]{40}")
 MAX_EVIDENCE = 120_000_000
-EVIDENCE_VERSION = 2
+EVIDENCE_VERSION = 3
 
 
 def write_rows(path, rows):
@@ -98,19 +99,8 @@ def device_peak():
 
 
 def sweep(rows):
-    matched = []
-    for row in rows:
-        ground = [item for item in row["truth"]["segments"] if item["category"] in (*THINGS, UNKNOWN)]
-        output = sorted((item for item in row["prediction"]["segments"]
-                         if item["category"] in (*THINGS, UNKNOWN)), key=lambda item: -item["score"])
-        claimed = set()
-        for item in output:
-            candidates = [(box_iou(item["box"], target["box"]), index) for index, target in enumerate(ground)
-                          if index not in claimed]
-            quality, index = max(candidates, default=(0., -1))
-            if quality >= .5:
-                claimed.add(index)
-                matched.append((item["category"], item["score"], ground[index]["category"]))
+    matched = [(prediction["category"], prediction["score"], truth["category"])
+               for prediction, truth in object_matches(rows) if prediction and truth]
     unknown = sum(target == UNKNOWN for _, _, target in matched)
     results = []
     for threshold in (0., .35, .55, .75, .90):
@@ -126,12 +116,16 @@ def sweep(rows):
     return results
 
 
-def results(rows):
+def results(rows, *, novelty=True):
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["domain"]].append(row)
-    return {"all": report(rows), "domains": {domain: report(items) for domain, items in grouped.items()},
-            "abstention": {domain: sweep(items) for domain, items in grouped.items()}}
+    summary = {"all": report(rows), "domains": {domain: report(items) for domain, items in grouped.items()},
+               "abstention": {domain: sweep(items) for domain, items in grouped.items()}}
+    if novelty:
+        summary["novelty"] = {"all": novelty_counts(rows),
+                              "domains": {domain: novelty_counts(items) for domain, items in grouped.items()}}
+    return summary
 
 
 def evaluate(predictor, samples, payloads=None):
@@ -162,6 +156,7 @@ def acceptance(output, source, corpus=None, manifest=None):
     inputs = freeze_rasters(output, test_samples + photo_tests)
     suites = [("synthetic", kind, "tiny", seed) for kind in ("dense", "query") for seed in SEEDS]
     suites.append(("synthetic", "dense", "small", SEEDS[0]))
+    suites.extend(("exposure", "dense", "tiny", seed) for seed in SEEDS)
     if photos is not None:
         suites.extend(("coco-pilot", kind, "tiny", seed) for kind in ("dense", "query") for seed in SEEDS)
     receipt = {"version": EVIDENCE_VERSION, "source": source,
@@ -169,11 +164,15 @@ def acceptance(output, source, corpus=None, manifest=None):
                                "python": platform.python_version()},
                "geometry": geometry_trials(), "gradients": gradient_trials(), "golden": golden_cases(),
                "model_runs": {}, "photo_manifest_records_sha256": photo_hash}
+    panorama_sample = harbor(4, "test", panorama=True)
+    panorama_image, panorama_meta = decode(png_bytes(panorama_sample.image))
+    panorama_runs = {}
     for suite, detector, profile, seed in suites:
         photo_run = suite == "coco-pilot"
         name = f"{suite}-{detector}-{profile}-{seed}"
         path = output / "models" / name
-        config = TrainingConfig(detector, profile, seed, PHOTO_STEPS if photo_run else STEPS)
+        config = TrainingConfig(detector, profile, seed, PHOTO_STEPS if photo_run else STEPS,
+                                exposure=suite == "exposure")
         train(config, path, source, corpus if photo_run else None, manifest if photo_run else None)
         candidates = [sample for sample in photos if sample.split == "calibration"] if photo_run else None
         fit(Predictor(path / "model.safetensors"), path / "calibration.json", candidates)
@@ -186,6 +185,10 @@ def acceptance(output, source, corpus=None, manifest=None):
         model_run = {"suite": suite, "evaluation_sha256": file_hash(rows_path), "performance": performance,
                      "checkpoint_sha256": model.model_sha, "calibration_sha256": model.calibration_sha,
                      "training_sha256": file_hash(path / "train.json"), "metrics": score}
+        if suite in {"synthetic", "exposure"} and detector == "dense" and profile == "tiny":
+            prediction = model.predict(panorama_image, panorama_meta, tile=True)
+            panorama_runs[name] = {"prediction": prediction,
+                                   "best_unknown_box_iou": best_unknown_box(panorama_sample.annotation, prediction)}
         receipt["model_runs"][name] = model_run
         write_json(output / "progress.json", {"source": source, "completed": list(receipt["model_runs"]),
                                              "expected": len(suites)})
@@ -194,12 +197,15 @@ def acceptance(output, source, corpus=None, manifest=None):
     receipt["demonstration"] = demo_run(output / "panorama", source, demo_model / "model.safetensors",
                                          demo_model / "calibration.json")
     receipt["demonstration"]["output"] = "panorama"
+    comparison = output / "panorama" / "exposure-comparison.json"
+    write_json(comparison, panorama_runs)
+    receipt["demonstration"]["exposure_comparison_sha256"] = file_hash(comparison)
     receipt["batch"] = batch_trial(Predictor(demo_model / "model.safetensors", demo_model / "calibration.json"))
     write_json(output / "receipt.json", receipt)
     return {"models": len(suites), "geometry_cases": receipt["geometry"]["cases"], "source": source}
 
 
-def check_rows(rows, samples, inputs, predictor, recorded_metrics, replay):
+def check_rows(rows, samples, inputs, predictor, recorded_metrics, replay, *, novelty=True):
     expected = [sample.id for sample in samples]
     if [row["id"] for row in rows] != expected:
         raise CensusError("membership", "Evaluation membership or ordering changed")
@@ -222,11 +228,11 @@ def check_rows(rows, samples, inputs, predictor, recorded_metrics, replay):
                 raise CensusError("oracle", "Independent panoptic statistics differ")
         if replay and prediction != predictor.predict(image, metadata, domain=sample.domain):
             raise CensusError("replay", "Stored prediction differs from exact model replay")
-    if not scores_equal(results(rows), recorded_metrics):
+    if not scores_equal(results(rows, novelty=novelty), recorded_metrics):
         raise CensusError("metrics", "Recomputed metrics disagree with the receipt")
 
 
-def semantic_negative_controls(rows, samples, inputs, predictor, recorded_metrics):
+def semantic_negative_controls(rows, samples, inputs, predictor, recorded_metrics, *, novelty=True):
     class_change = deepcopy(rows)
     truth_change = deepcopy(rows)
     omission = deepcopy(rows)
@@ -248,10 +254,10 @@ def semantic_negative_controls(rows, samples, inputs, predictor, recorded_metric
         rehashed = digest(gzip.compress(canonical(edited), mtime=0))
         try:
             try:
-                rebuilt_metrics = results(edited)
+                rebuilt_metrics = results(edited, novelty=novelty)
             except (ValueError, KeyError):
                 rebuilt_metrics = recorded_metrics
-            check_rows(edited, samples, inputs, predictor, rebuilt_metrics, replay=True)
+            check_rows(edited, samples, inputs, predictor, rebuilt_metrics, replay=True, novelty=novelty)
         except (ValueError, KeyError) as error:
             rejected[label] = {"rebuilt_hash": rehashed, "reason": getattr(error, "code", str(error))}
         else:
@@ -262,14 +268,17 @@ def semantic_negative_controls(rows, samples, inputs, predictor, recorded_metric
 def verify(directory, source, corpus=None, manifest=None, negatives=False):
     directory = Path(directory)
     receipt = load_json(directory / "receipt.json")
-    if receipt["version"] not in (1, EVIDENCE_VERSION) or receipt["source"] != source or not SOURCE.fullmatch(source):
+    if receipt["version"] not in (1, 2, EVIDENCE_VERSION) or receipt["source"] != source or not SOURCE.fullmatch(source):
         raise CensusError("source", "Receipt does not bind the requested source")
     photo_hash, photos = photo_split(corpus, manifest)
     if receipt["photo_manifest_records_sha256"] != photo_hash:
         raise CensusError("manifest", "Supply the exact frozen corpus used for the photo campaign")
     synthetic = synthetic_test()
+    modern = receipt["version"] >= 3
     expected = {f"synthetic-{kind}-tiny-{seed}" for kind in ("dense", "query") for seed in SEEDS}
     expected.add("synthetic-dense-small-413")
+    if modern:
+        expected.update(f"exposure-dense-tiny-{seed}" for seed in SEEDS)
     if photos:
         expected.update(f"coco-pilot-{kind}-tiny-{seed}" for kind in ("dense", "query") for seed in SEEDS)
     if set(receipt["model_runs"]) != expected or receipt["geometry"] != {
@@ -281,7 +290,7 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
         platform.platform(), platform.machine())
     replay = same_platform or negatives
     samples_to_load = synthetic + ([sample for sample in photos if sample.split == "test"] if photos else [])
-    if receipt["version"] == EVIDENCE_VERSION:
+    if receipt["version"] >= 2:
         inputs = load_rasters(directory, samples_to_load)
     elif same_platform:
         inputs = {sample.id: sample_payload(sample) for sample in samples_to_load}
@@ -303,7 +312,10 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
                               **{group: [sample.id for sample in photos if sample.split == group]
                                  for group in ("train", "calibration", "test")}}
         else:
-            expected_split = split_plan(training["config"]["examples"])
+            exposure = name.startswith("exposure-")
+            if exposure != training["config"].get("exposure", False):
+                raise CensusError("training", "Unexpected exposure training configuration")
+            expected_split = split_plan(training["config"]["examples"], exposure)
         if (predictor.meta["source"] != source or training["source"] != source
                 or training["steps"] != (PHOTO_STEPS if photo else STEPS)
                 or training["history"][-1]["step"] != training["steps"]
@@ -317,9 +329,9 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
             raise CensusError("training", "Training receipt or frozen split does not match")
         samples = [sample for sample in photos if sample.split == "test"] if photo else synthetic
         rows = read_rows(path / "evaluation.json.gz")
-        check_rows(rows, samples, inputs, predictor, run["metrics"], replay)
+        check_rows(rows, samples, inputs, predictor, run["metrics"], replay, novelty=modern)
         if negatives and name == "synthetic-dense-tiny-413":
-            rejected = semantic_negative_controls(rows, samples, inputs, predictor, run["metrics"])
+            rejected = semantic_negative_controls(rows, samples, inputs, predictor, run["metrics"], novelty=modern)
     demonstration = directory / "panorama"
     image, meta = decode(bounded_read(demonstration / "panorama.png"))
     sample = harbor(4, "test", panorama=True)
@@ -339,6 +351,28 @@ def verify(directory, source, corpus=None, manifest=None, negatives=False):
         demo = Predictor(path / "model.safetensors", path / "calibration.json")
         if demo.predict(image, meta, tile=True) != prediction:
             raise CensusError("demo", "Panorama inference replay differs")
+    if modern:
+        comparison_path = demonstration / "exposure-comparison.json"
+        if file_hash(comparison_path) != receipt["demonstration"]["exposure_comparison_sha256"]:
+            raise CensusError("demo", "Panorama comparison changed")
+        comparison = load_json(comparison_path)
+        names = {f"{suite}-dense-tiny-{seed}" for suite in ("synthetic", "exposure") for seed in SEEDS}
+        if set(comparison) != names:
+            raise CensusError("demo", "Panorama comparison is missing a matched seed")
+        for name, row in comparison.items():
+            observed = row["prediction"]
+            validate(observed)
+            model = receipt["model_runs"][name]
+            if (observed["image"] != meta or observed["model"]["sha256"] != model["checkpoint_sha256"]
+                    or observed["model"]["calibration_sha256"] != model["calibration_sha256"]
+                    or observed["model"]["source"] != source or observed["mode"]["tile"] is not True
+                    or not scores_equal(best_unknown_box(truth, observed), row["best_unknown_box_iou"])):
+                raise CensusError("demo", "Panorama comparison differs from its bound model or geometry")
+            if replay:
+                path = directory / "models" / name
+                candidate = Predictor(path / "model.safetensors", path / "calibration.json")
+                if observed != candidate.predict(image, meta, tile=True):
+                    raise CensusError("demo", "Panorama exposure prediction differs on replay")
     calculation = report([{"id": sample.id, "site": sample.site, "truth": truth, "prediction": prediction}],
                          bootstrap=0)
     if not scores_equal(calculation, load_json(demonstration / "metrics.json")):

@@ -22,6 +22,7 @@ def parser():
     train.add_argument("--examples", type=int, default=256)
     train.add_argument("--batch", type=int, default=8)
     train.add_argument("--threads", type=int, default=2)
+    train.add_argument("--exposure", action="store_true", help="add unlabeled procedural object shapes")
     train.add_argument("--device", choices=("cpu", "cuda", "mps"), default="cpu")
     train.add_argument("--source", required=True)
     train.add_argument("--output", type=Path, required=True)
@@ -109,7 +110,7 @@ def execute(args):
         from .training import TrainingConfig, train
         dataset_option(args)
         config = TrainingConfig(args.detector, args.profile, args.seed, args.steps, args.examples,
-                                args.batch, args.device, args.threads)
+                                args.batch, args.device, args.threads, args.exposure)
         return train(config, args.output, args.source, args.corpus, args.manifest)
     if args.command == "demo":
         return demo_run(args.output, args.source, args.model, args.calibration)

@@ -48,6 +48,12 @@ def exercise(page, url, evidence, destination):
     page.get_by_text("Reference attached", exact=True).wait_for()
     page.locator("#metrics").click()
     page.locator("#results table").wait_for()
+    page.locator("#filter").select_option("uncertain")
+    unknown = next(item for item in prediction["segments"] if item["category"] == 8)
+    unknown_row = page.locator(f"#segments button[data-segment='{unknown['id']}']")
+    expect("Abstained" in unknown_row.text_content(), "Unknown label presented as a confidence percentage")
+    unknown_row.click()
+    expect("Model abstained." in page.locator("#segment-detail").text_content(), "Missing abstention explanation")
     page.locator("#filter").select_option("things")
     page.locator("#segments button").first.click()
     page.locator("#larger").click()
@@ -120,7 +126,8 @@ def exercise(page, url, evidence, destination):
             "original_prediction_immutable": True, "independent_class_pq": expected, "exif_orientation": 6,
             "exif_raw_raster": updated["size"], "zoomed_polygon_raw_vertices_approx": expected_clicks,
             "tested_raw_pixel": [raw_x, raw_y], "reload_preserved_edit": True,
-            "unknown_regions": sum(item["category"] == 8 for item in prediction["segments"])}
+            "unknown_regions": sum(item["category"] == 8 for item in prediction["segments"]),
+            "unknown_explained_without_probability": True}
 
 
 def main():
