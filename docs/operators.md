@@ -18,7 +18,7 @@ Browser folder processing can pause between files and resume while the page rema
   --model runs/demo/model.safetensors --calibration runs/demo/calibration.json --tile
 ```
 
-Press Control-C to stop after the current item. Rerun the same command to finish pending entries. The output must be outside the input tree. Each result is written atomically before the ledger records it as complete. A file altered after the snapshot is recorded as a typed failure. A folder can contain up to 2,000 supported images. Choose a new output directory to process modified files or changed model settings.
+Press Control-C to stop after the current item. Rerun the same command to finish pending entries. The output must be outside the input tree. Each result is written atomically before the ledger records it as complete. Resume checks the size and SHA-256 of each completed output. A missing or damaged output is rebuilt from its frozen input. Older batch ledgers gain checksums after their prediction geometry and provenance are verified. A file altered after the snapshot is recorded as a typed failure. A folder can contain up to 2,000 supported images. Choose a new output directory to process modified files or changed model settings.
 
 ## GPU campaign profile
 
