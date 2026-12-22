@@ -31,7 +31,7 @@ jobs:
           cd "$RUNNER_TEMP"
           uv venv --python 3.13
           uv pip install --no-cache --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
-          uv pip install --no-cache preflight-dist/scene_census-0.1.0rc3-py3-none-any.whl
+          uv pip install --no-cache preflight-dist/scene_census-0.1.0rc4-py3-none-any.whl
           .venv/bin/python -c 'from scene_census.training import train; from scene_census.web import Station'
           .venv/bin/scene-census --help
       - name: Run and independently replay the exact source
@@ -39,13 +39,14 @@ jobs:
           make acceptance
           make -s verify > runs/acceptance/verify.json
           make browser
+          .venv/bin/python tools/batch_stress.py runs/acceptance --cli "$RUNNER_TEMP/.venv/bin/scene-census"
           .venv/bin/python -m pip freeze > runs/acceptance/dependencies.txt 2>/dev/null || uv pip freeze > runs/acceptance/dependencies.txt
       - name: Build release assets
-        run: SCENE_PREFLIGHT_WHEEL="$RUNNER_TEMP/preflight-dist/scene_census-0.1.0rc3-py3-none-any.whl" make release
+        run: SCENE_PREFLIGHT_WHEEL="$RUNNER_TEMP/preflight-dist/scene_census-0.1.0rc4-py3-none-any.whl" make release
       - name: Install the wheel from a clean directory and exercise demo and corrupt input
         run: |
           cd "$RUNNER_TEMP"
-          cmp preflight-dist/scene_census-0.1.0rc3-py3-none-any.whl "$GITHUB_WORKSPACE/dist/scene_census-0.1.0rc3-py3-none-any.whl"
+          cmp preflight-dist/scene_census-0.1.0rc4-py3-none-any.whl "$GITHUB_WORKSPACE/dist/scene_census-0.1.0rc4-py3-none-any.whl"
           .venv/bin/scene-census demo --model "$GITHUB_WORKSPACE/dist/model.safetensors" --calibration "$GITHUB_WORKSPACE/dist/calibration.json" --output fresh-demo
           cmp fresh-demo/prediction.json "$GITHUB_WORKSPACE/runs/acceptance/panorama/prediction.json"
           printf 'invalid image' > incorrect.jpg
