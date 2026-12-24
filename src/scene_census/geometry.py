@@ -90,7 +90,7 @@ def document(width, height, segments, **metadata):
 
 
 def validate(scene):
-    if not isinstance(scene, dict) or scene.get("version") != SCHEMA:
+    if not isinstance(scene, dict) or type(scene.get("version")) is not int or scene["version"] != SCHEMA:
         raise CensusError("schema", "Unsupported annotation version")
     size, segments = scene.get("size"), scene.get("segments")
     if (type(size) is not list or len(size) != 2 or any(type(v) is not int or v < 1 for v in size)
@@ -117,7 +117,9 @@ def validate(scene):
         if run_count > MAX_RUNS:
             raise CensusError("run_limit", "Scene exceeds the run budget")
         score = item.get("score")
-        if (item.get("box") != box(mask) or item.get("area") != int(mask.sum()) or
+        coords, area = item.get("box"), item.get("area")
+        if (type(coords) is not list or len(coords) != 4 or any(type(v) is not int for v in coords)
+                or type(area) is not int or coords != box(mask) or area != int(mask.sum()) or
                 type(score) not in {int, float} or not 0 <= score <= 1):
             raise CensusError("geometry", "Mask, box, area or score disagrees")
         if np.any(owners[mask]):
