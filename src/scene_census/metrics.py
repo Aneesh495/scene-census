@@ -4,8 +4,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
-from .geometry import validate
-from .predict import box_iou
+from .geometry import box_iou, validate
 from .taxonomy import BY_ID, THINGS, UNKNOWN
 
 MATCH = tuple(round(.50 + .05 * index, 2) for index in range(10))
@@ -60,7 +59,7 @@ def summarize(stats):
     return per_class
 
 
-def ap(rows, category, size="all"):
+def _ap(rows, category, size="all", *, reverse_ties=False):
     def selected(entry, dimensions):
         if entry["category"] != category:
             return False
@@ -77,8 +76,12 @@ def ap(rows, category, size="all"):
                           for item in prediction["segments"] if selected(item, prediction["size"]))
     positives = sum(map(len, references.values()))
     if not positives:
-        return {"ap": None, "ap50": None, "support": 0}
-    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+        return {"ap": None, "ap50": None, "support": 0}, 0
+    frequencies = Counter(item[0] for item in candidates)
+    tied_count = sum(count for count in frequencies.values() if count > 1)
+    # Stable sorts reverse only the secondary identity ordering, never scores.
+    candidates.sort(key=lambda item: (item[1], item[2]), reverse=reverse_ties)
+    candidates.sort(key=lambda item: -item[0])
     associations = [[(box_iou(item["box"], target["box"]), index)
                      for index, target in enumerate(references[identifier])]
                     for _, identifier, _, item in candidates]
@@ -96,7 +99,19 @@ def ap(rows, category, size="all"):
         precision = np.cumsum(hits) / np.arange(1, 1 + len(hits))
         scores.append(float(np.mean([precision[recall >= point].max(initial=0.)
                                       for point in np.linspace(0, 1, 101)])))
-    return {"ap": float(np.mean(scores)), "ap50": scores[0], "support": positives}
+    return {"ap": float(np.mean(scores)), "ap50": scores[0], "support": positives}, tied_count
+
+
+def ap(rows, category, size="all"):
+    return _ap(rows,category,size)[0]
+
+
+def ap_tie_sensitivity(rows,category,size="all"):
+    """Probe two deterministic, score-preserving orders. Not extremal bounds."""
+    canonical, tied = _ap(rows,category,size)
+    reverse, _ = _ap(rows,category,size,reverse_ties=True) if tied else (canonical,0)
+    span = None if canonical["ap"] is None else abs(canonical["ap"]-reverse["ap"])
+    return dict(canonical=canonical,reversed_ties=reverse,candidate_ties=tied,observed_ap_span=span)
 
 
 def mean_pq(stats):
@@ -109,7 +124,7 @@ def merge(stats):
             for category in BY_ID}
 
 
-def report(rows, *, bootstrap=300):
+def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
     seen = set()
     by_site = defaultdict(list)
     count_loss = defaultdict(list)
@@ -139,10 +154,18 @@ def report(rows, *, bootstrap=300):
         estimates = [mean_pq(merge([sites[int(index)] for index in sampler.integers(len(sites), size=len(sites))]))
                      for _ in range(bootstrap)]
         confidence = np.quantile([value for value in estimates if value is not None], [.025, .975]).tolist()
-    return {"images": len(seen), "sites": len(sites), "pq": mean_pq(stats), "pq_site_ci95": confidence,
+    result = {"images": len(seen), "sites": len(sites), "pq": mean_pq(stats), "pq_site_ci95": confidence,
             "class": {str(key): value for key, value in summarize(stats).items()},
             "box_ap": {str(category): {size: ap(rows, category, size)
                                        for size in ("all", "small", "medium", "large")}
                        for category in (*THINGS, UNKNOWN)},
             "count_mae": {str(key): float(np.mean(value)) for key, value in count_loss.items()},
             "occlusion_box_recall": dict(bands)}
+
+    if include_tie_sensitivity:
+        result["box_ap_tie_sensitivity"] = {
+            str(category): {size: ap_tie_sensitivity(rows, category, size)
+                            for size in ("all", "small", "medium", "large")}
+            for category in (*THINGS, UNKNOWN)
+        }
+    return result

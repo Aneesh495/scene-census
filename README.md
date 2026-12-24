@@ -49,3 +49,12 @@ The CPU campaign trains three independent seeds for each detector at the same im
 - [Walkthroughs](docs/walkthroughs)
 
 The CPU preview has finite evaluation coverage. A larger representative photo campaign and cross-device measurements remain open.
+
+For evaluation of tied confidence scores, the Python metrics API supports
+`report(rows, include_tie_sensitivity=True)`. It preserves the canonical
+box AP and replays it with score-tied candidates ordered by reverse identity.
+The additional diagnostics show the two observed AP values, their absolute
+difference, and the count of tied candidates. A two-order probe is not an
+extremal interval, and a zero observed span does not exclude sensitivity to
+other tie permutations. It does not alter the model, raster annotations, or
+canonical report by default.
