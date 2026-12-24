@@ -124,6 +124,35 @@ def merge(stats):
             for category in BY_ID}
 
 
+def site_composition(by_site):
+    """Contrast pooled PQ with equal weighting across supported sites per class.
+
+    The pooled denominator is TP + .5*(FP+FN), not image count. Sites with
+    no category evidence are explicit nulls; neither mean extrapolates to
+    unsupported sites or estimates the effect of switching deployments.
+    """
+    classes = sorted({category for stats in by_site.values() for category in stats})
+    out = {}
+    for category in classes:
+        sites = {}
+        numerator = denominator = 0.
+        values = []
+        for site, stats in sorted(by_site.items()):
+            total, tp, fp, fn, _, _ = stats.get(category, [0.,0,0,0,0,0])
+            weight = tp + .5*(fp+fn)
+            score = total / weight if weight else None
+            sites[site] = {"denominator": float(weight), "pq": score}
+            if weight:
+                numerator += total
+                denominator += weight
+                values.append(score)
+        out[str(category)] = {
+            "pooled_pq": numerator / denominator if denominator else None,
+            "site_equal_pq": float(np.mean(values)) if values else None,
+            "supported_sites": len(values), "sites": sites}
+    return out
+
+
 def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
     seen = set()
     by_site = defaultdict(list)
@@ -146,7 +175,8 @@ def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
             pair[1] += 1
             pair[0] += any(item["category"] == entry["category"] and box_iou(item["box"], entry["box"]) >= .5
                            for item in prediction["segments"])
-    sites = [merge(items) for items in by_site.values()]
+    site_stats = {site: merge(items) for site,items in by_site.items()}
+    sites = list(site_stats.values())
     stats = merge(sites)
     confidence = None
     if len(sites) > 1 and bootstrap:
@@ -155,6 +185,7 @@ def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
                      for _ in range(bootstrap)]
         confidence = np.quantile([value for value in estimates if value is not None], [.025, .975]).tolist()
     result = {"images": len(seen), "sites": len(sites), "pq": mean_pq(stats), "pq_site_ci95": confidence,
+            "site_composition": site_composition(site_stats),
             "class": {str(key): value for key, value in summarize(stats).items()},
             "box_ap": {str(category): {size: ap(rows, category, size)
                                        for size in ("all", "small", "medium", "large")}
