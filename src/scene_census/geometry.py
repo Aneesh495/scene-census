@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from .io import CensusError, INVERSE, MAX_PIXELS
+from .io import CensusError, INVERSE, MAX_PIXELS, MAX_SIDE
 from .taxonomy import BY_ID, SCHEMA
 
 MAX_SEGMENTS = 256
@@ -94,7 +94,7 @@ def validate(scene):
         raise CensusError("schema", "Unsupported annotation version")
     size, segments = scene.get("size"), scene.get("segments")
     if (type(size) is not list or len(size) != 2 or any(type(v) is not int or v < 1 for v in size)
-            or size[0] * size[1] > MAX_PIXELS):
+            or max(size) > MAX_SIDE or size[0] * size[1] > MAX_PIXELS):
         raise CensusError("dimensions", "Invalid annotation dimensions")
     if type(segments) is not list or len(segments) > MAX_SEGMENTS:
         raise CensusError("segments", "Invalid segment count")
