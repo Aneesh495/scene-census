@@ -238,3 +238,52 @@ def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
             for category in (*THINGS, UNKNOWN)
         }
     return result
+
+
+def paired_site_count_audit(rows, category):
+    """Exact whole-site swaps of paired per-image object-count errors.
+
+    Rows share a reference and two predictions. Under an independent-site,
+    exchangeable paired null, either system label can be swapped for every
+    image at a site jointly. This is a fixed-corpus conditional diagnostic,
+    not a panoptic-quality test, confidence interval or causal claim.
+    """
+    if type(category) is not int or category not in (*THINGS, UNKNOWN):
+        raise ValueError("Expected an object category")
+    seen = set()
+    totals = defaultdict(int)
+    images = defaultdict(int)
+    for row in rows:
+        identity, site = row["id"], row["site"]
+        if (not isinstance(identity, str) or not identity or identity in seen
+                or not isinstance(site, str) or not site):
+            raise ValueError("Require unique paired image IDs and nonempty site IDs")
+        seen.add(identity)
+        truth, first, second = (row[key] for key in ("truth", "first", "second"))
+        grids = [validate(doc).shape for doc in (truth, first, second)]
+        if grids[0] != grids[1] or grids[0] != grids[2]:
+            raise ValueError("Paired images must share the reference grid")
+        counts = [sum(item["category"] == category for item in doc["segments"])
+                  for doc in (truth, first, second)]
+        totals[site] += abs(counts[1]-counts[0])-abs(counts[2]-counts[0])
+        images[site] += 1
+    if not 2 <= len(totals) <= 16:
+        raise ValueError("Exact audit supports 2..16 paired sites")
+    weights = [totals[site] for site in sorted(totals)]
+    observed = abs(sum(weights))
+    # Count multiplicities as sites are added, including zero-effect sites.
+    distribution = Counter({0: 1})
+    for weight in weights:
+        updated = Counter()
+        for value, count in distribution.items():
+            updated[value + weight] += count
+            updated[value - weight] += count
+        distribution = updated
+    assignments = 2**len(weights)
+    extreme = sum(count for value, count in distribution.items() if abs(value) >= observed)
+    return {"category": category, "images": len(seen), "sites": len(weights),
+            "net_absolute_error": sum(weights), "extreme": extreme, "assignments": assignments,
+            "tail_fraction": extreme/assignments,
+            "site_differences": [{"site": site, "images": images[site], "delta": totals[site]}
+                                 for site in sorted(totals)],
+            "scope": "conditional paired site swaps; exchangeability required"}
