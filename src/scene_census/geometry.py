@@ -55,7 +55,16 @@ def box(mask):
     return [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
 
 
+def _binary_mask(mask):
+    array = np.asarray(mask)
+    if (array.ndim != 2 or array.dtype.kind not in "biuf"
+            or not np.all((array == 0) | (array == 1))):
+        raise CensusError("invalid_mask", "Expected a two-dimensional binary mask")
+    return array.astype(bool, copy=False)
+
+
 def runs(mask):
+    mask = _binary_mask(mask)
     edges = np.flatnonzero(np.diff(np.pad(np.asarray(mask, dtype=np.int8).ravel(), (1, 1))))
     starts, stops = edges[::2], edges[1::2]
     if starts.size > MAX_RUNS:
@@ -81,6 +90,7 @@ def unpack(encoded, width, height):
 
 
 def segment(mask, category, ident, score=1.0, **extras):
+    mask = _binary_mask(mask)
     return dict(id=int(ident), category=int(category), box=box(mask), runs=runs(mask),
                 area=int(mask.sum()), score=round(float(score), 6), **extras)
 
