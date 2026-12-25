@@ -71,6 +71,8 @@ def _ap(rows, category, size="all", *, reverse_ties=False):
     candidates = []
     for row in rows:
         truth, prediction, identifier = row["truth"], row["prediction"], row["id"]
+        if identifier in references:
+            raise ValueError("Duplicate evaluation identity")
         references[identifier] = [item for item in truth["segments"] if selected(item, truth["size"])]
         candidates.extend((item["score"], identifier, item["id"], item)
                           for item in prediction["segments"] if selected(item, prediction["size"]))
@@ -120,6 +122,8 @@ def mean_pq(stats):
 
 
 def merge(stats):
+    if not stats:
+        return {category: [0., 0, 0, 0, 0, 0] for category in BY_ID}
     return {category: np.sum([item[category] for item in stats], axis=0).tolist()
             for category in BY_ID}
 
@@ -212,7 +216,9 @@ def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
         sampler = np.random.default_rng(9187)
         estimates = [mean_pq(merge([sites[int(index)] for index in sampler.integers(len(sites), size=len(sites))]))
                      for _ in range(bootstrap)]
-        confidence = np.quantile([value for value in estimates if value is not None], [.025, .975]).tolist()
+        supported = [value for value in estimates if value is not None]
+        if supported:
+            confidence = np.quantile(supported, [.025, .975]).tolist()
     result = {"images": len(seen), "sites": len(sites), "pq": mean_pq(stats), "pq_site_ci95": confidence,
             "site_composition": site_composition(site_stats),
             "site_exclusion": site_exclusion(site_stats),
