@@ -187,6 +187,8 @@ def site_exclusion(by_site):
 
 
 def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
+    # Box AP reuses the same image corpus for every category and size.
+    rows = list(rows)
     seen = set()
     by_site = defaultdict(list)
     count_loss = defaultdict(list)
@@ -209,7 +211,7 @@ def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
             pair[0] += any(item["category"] == entry["category"] and box_iou(item["box"], entry["box"]) >= .5
                            for item in prediction["segments"])
     site_stats = {site: merge(items) for site,items in by_site.items()}
-    sites = list(site_stats.values())
+    sites = [site_stats[site] for site in sorted(site_stats)]
     stats = merge(sites)
     confidence = None
     if len(sites) > 1 and bootstrap:
