@@ -153,6 +153,35 @@ def site_composition(by_site):
     return out
 
 
+def site_exclusion(by_site):
+    """Separate leave-site-out quality shifts from changes in class support.
+
+    Macro PQ averages only supported classes. A site that contributes the sole
+    examples of a difficult class can improve the raw remaining PQ simply by
+    removing that class. Compare both scores on the still-supported classes.
+    This is a deterministic sensitivity audit of the observed corpus.
+    """
+    sites = sorted(by_site)
+    full = summarize(merge([by_site[site] for site in sites])) if sites else {}
+    support = sorted(c for c, row in full.items() if row["pq"] is not None)
+    full_score = float(np.mean([full[c]["pq"] for c in support])) if support else None
+    exclusions = []
+    if len(sites) > 1:
+        for omitted in sites:
+            remaining = summarize(merge([by_site[s] for s in sites if s != omitted]))
+            shared = [c for c in support if remaining[c]["pq"] is not None]
+            after = float(np.mean([remaining[c]["pq"] for c in shared])) if shared else None
+            before = float(np.mean([full[c]["pq"] for c in shared])) if shared else None
+            exclusions.append({"omitted_site": omitted,
+                               "remaining_pq": after,
+                               "lost_classes": [c for c in support if c not in shared],
+                               "shared_classes": shared,
+                               "full_pq_on_shared_classes": before,
+                               "shared_class_pq_delta": None if before is None else after - before})
+    return {"full_pq": full_score, "full_supported_classes": support,
+            "leave_one_out": exclusions}
+
+
 def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
     seen = set()
     by_site = defaultdict(list)
@@ -186,6 +215,7 @@ def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
         confidence = np.quantile([value for value in estimates if value is not None], [.025, .975]).tolist()
     result = {"images": len(seen), "sites": len(sites), "pq": mean_pq(stats), "pq_site_ci95": confidence,
             "site_composition": site_composition(site_stats),
+            "site_exclusion": site_exclusion(site_stats),
             "class": {str(key): value for key, value in summarize(stats).items()},
             "box_ap": {str(category): {size: ap(rows, category, size)
                                        for size in ("all", "small", "medium", "large")}
