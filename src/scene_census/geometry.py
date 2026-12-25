@@ -37,13 +37,20 @@ class Frame:
                           .resize((self.width, self.height), Image.Resampling.NEAREST))
 
 
+def _orientation(orientation):
+    if type(orientation) is not int or not 1 <= orientation <= 8:
+        raise CensusError("orientation", "EXIF orientation must be an integer from 1 to 8")
+
+
 def raw_mask(mask, orientation):
+    _orientation(orientation)
     image = Image.fromarray(mask)
     return np.asarray(image.transpose(INVERSE[orientation])) if orientation in INVERSE else mask
 
 
 def upright_point_to_raw(x, y, width, height, orientation):
-    """Map pixel edges, so full-frame half-open boxes survive all EXIF transforms."""
+    """Map upright pixel edges using the original raster width and height."""
+    _orientation(orientation)
     return ((x, y), (width - x, y), (width - x, height - y), (x, height - y),
             (y, x), (y, height - x), (width - y, height - x), (width - y, x))[orientation - 1]
 
