@@ -58,3 +58,10 @@ difference, and the count of tied candidates. A two-order probe is not an
 extremal interval, and a zero observed span does not exclude sensitivity to
 other tie permutations. It does not alter the model, raster annotations, or
 canonical report by default.
+
+Panoptic evaluation reports `site_exclusion` alongside pooled quality and the
+site-resampled interval. A leave-one-site-out score may rise simply because a
+rare class loses all evaluation support. The report lists lost class IDs and
+compares the original and remaining PQ over only their shared supported classes.
+The latter difference is a sensitivity diagnostic, not a causal or population
+estimate; no model fitting or acceptance threshold is changed.
