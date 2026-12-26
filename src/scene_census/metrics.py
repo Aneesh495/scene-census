@@ -60,6 +60,8 @@ def summarize(stats):
 
 
 def _ap(rows, category, size="all", *, reverse_ties=False):
+    if size not in ("all", "small", "medium", "large"):
+        raise ValueError("Unknown box AP size stratum")
     def selected(entry, dimensions):
         if entry["category"] != category:
             return False
@@ -187,6 +189,9 @@ def site_exclusion(by_site):
 
 
 def report(rows, *, bootstrap=300, include_tie_sensitivity=False):
+    if (isinstance(bootstrap, (bool, np.bool_)) or not isinstance(bootstrap, (int, np.integer))
+            or bootstrap < 0):
+        raise ValueError("Bootstrap replicates must be a nonnegative integer")
     # Box AP reuses the same image corpus for every category and size.
     rows = list(rows)
     seen = set()
